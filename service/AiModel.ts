@@ -1,7 +1,9 @@
 import axios from 'axios';
 
 const GEMINI_API_URL = 'https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent';
-const GEMINI_API_KEY = import.meta.env.VITE_GEMINI_API_KEY;
+// Support both GEMINI_API_KEY (Next.js standard) and legacy VITE_GEMINI_API_KEY
+const GEMINI_API_KEY = process.env.GEMINI_API_KEY ?? process.env.VITE_GEMINI_API_KEY;
+// const GEMINI_API_KEY = 'AIzaSyA8GXNoAhZD_-gdXXi_3KTe-mmi55hBemE';
 
 export const generateContent = async (prompt: string) => {
   if (!GEMINI_API_KEY) {

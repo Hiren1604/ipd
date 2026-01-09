@@ -50,10 +50,11 @@ export async function POST(req: Request) {
         //     console.error('==================================\n');
         // }
 
-        const GEMINI_API_KEY = process.env.VITE_GEMINI_API_KEY;
+        // Support both VITE_GEMINI_API_KEY (for compatibility) and GEMINI_API_KEY (Next.js standard)
+        const GEMINI_API_KEY = process.env.GEMINI_API_KEY || process.env.VITE_GEMINI_API_KEY;
         
         if (!GEMINI_API_KEY) {
-            return new Response(JSON.stringify({ error: 'Gemini API key is not configured. Please add VITE_GEMINI_API_KEY to your .env file' }), {
+            return new Response(JSON.stringify({ error: 'Gemini API key is not configured. Please add GEMINI_API_KEY to your .env.local file' }), {
                 status: 500,
                 headers: { 'Content-Type': 'application/json' }
             });
