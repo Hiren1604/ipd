@@ -1,0 +1,6 @@
+# OneDrive ignore file
+# Exclude Next.js build directory from OneDrive sync
+.next/
+.next/**
+node_modules/
+node_modules/**

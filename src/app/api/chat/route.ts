@@ -8,11 +8,29 @@ import axios from 'axios';
 
 export const maxDuration = 30;
 
-const GEMINI_API_URL = 'https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent';
+// Using gemini-3-flash-preview (may require billing)
+const GEMINI_API_URL = 'https://generativelanguage.googleapis.com/v1beta/models/gemini-3-flash-preview:generateContent';
 
 export async function POST(req: Request) {
     try {
-        const { messages } = await req.json();
+        const body = await req.json();
+        console.log('=== REQUEST BODY ===');
+        console.log(JSON.stringify(body, null, 2));
+        console.log('===================\n');
+        
+        // Handle different request formats from useChat
+        let messages = body.messages || [];
+        
+        // If messages is empty or invalid, return error
+        if (!Array.isArray(messages) || messages.length === 0) {
+            return new Response(JSON.stringify({ 
+                error: 'Invalid request: messages array is required and must not be empty' 
+            }), {
+                status: 400,
+                headers: { 'Content-Type': 'application/json' }
+            });
+        }
+        
         const userQuery = messages[messages.length - 1].content;
         
         // Get conversation history (excluding the current message)
@@ -115,79 +133,61 @@ export async function POST(req: Request) {
         console.log(responseText);
         console.log('===============================\n');
         
-        // Return as streaming response format compatible with useChat hook
+        // Return response in the format useChat expects
+        // Format: 0:"text"\n where text is properly JSON-escaped
         const encoder = new TextEncoder();
-        const stream = new ReadableStream({
-            start(controller) {
-                try {
-                    // Send the response in chunks to simulate streaming
-                    // Split by characters for smoother streaming
-                    const text = responseText;
-                    let index = 0;
-                    const chunkSize = 5; // Send 5 characters at a time
-                    
-                    const sendChunk = () => {
-                        try {
-                            if (index < text.length) {
-                                const endIndex = Math.min(index + chunkSize, text.length);
-                                const chunk = text.substring(index, endIndex);
-                                
-                                // Escape special characters for JSON string format
-                                const escapedChunk = chunk
-                                    .replace(/\\/g, '\\\\')
-                                    .replace(/"/g, '\\"')
-                                    .replace(/\n/g, '\\n')
-                                    .replace(/\r/g, '\\r')
-                                    .replace(/\t/g, '\\t');
-                                
-                                // Format: 0:"text"\n (0 is the message index, "text" is the content)
-                                controller.enqueue(encoder.encode(`0:"${escapedChunk}"\n`));
-                                index = endIndex;
-                                setTimeout(sendChunk, 20);
-                            } else {
-                                controller.close();
-                            }
-                        } catch (streamError) {
-                            console.error('=== STREAMING ERROR ===');
-                            console.error(streamError);
-                            console.error('=======================\n');
-                            controller.close();
-                        }
-                    };
-                    
-                    sendChunk();
-                } catch (error) {
-                    console.error('=== STREAM INIT ERROR ===');
-                    console.error(error);
-                    console.error('=========================\n');
-                    controller.close();
-                }
-            }
-        });
-
-        console.log('=== STREAMING RESPONSE INITIATED ===\n');
         
-        return new Response(stream, {
+        // Use JSON.stringify to properly escape the entire string, then format it
+        const jsonString = JSON.stringify(responseText);
+        // Remove the outer quotes from JSON.stringify and wrap in the useChat format
+        const streamData = `0:${jsonString}\n`;
+        
+        console.log('=== SENDING RESPONSE ===');
+        console.log('Response length:', responseText.length);
+        console.log('First 100 chars:', responseText.substring(0, 100));
+        console.log('Stream data first 200 chars:', streamData.substring(0, 200));
+        console.log('========================\n');
+        
+        return new Response(streamData, {
             headers: {
                 'Content-Type': 'text/plain; charset=utf-8',
             },
         });
-    } catch (error: any) {
-        console.error('=== ERROR CALLING GEMINI API ===');
-        console.error('Error:', error);
-        console.error('Error Message:', error.message);
-        console.error('Error Response:', error.response?.data);
-        console.error('Error Stack:', error.stack);
-        console.error('===============================\n');
-        
-        return new Response(JSON.stringify({ 
-            error: error.message || 'Failed to generate response',
-            details: error.response?.data || null
-        }), {
-            status: 500,
-            headers: { 'Content-Type': 'application/json' }
-        });
-    }
+        } catch (error: any) {
+            console.error('=== ERROR CALLING GEMINI API ===');
+            console.error('Error:', error);
+            console.error('Error Message:', error.message);
+            console.error('Error Response:', error.response?.data);
+            console.error('Error Stack:', error.stack);
+            console.error('===============================\n');
+            
+            // Handle rate limit errors (429) with user-friendly message
+            if (error.response?.status === 429) {
+                const errorData = error.response?.data?.error;
+                const retryAfter = errorData?.message?.match(/retry in ([\d.]+)s/i)?.[1];
+                const userMessage = errorData?.message?.includes('quota') 
+                    ? 'API quota exceeded. Please wait a moment and try again, or check your Gemini API plan and billing details.'
+                    : 'Rate limit exceeded. Please wait a moment and try again.';
+                
+                return new Response(JSON.stringify({ 
+                    error: userMessage,
+                    code: 429,
+                    retryAfter: retryAfter ? parseFloat(retryAfter) : null,
+                    details: errorData?.message || 'Too many requests'
+                }), {
+                    status: 429,
+                    headers: { 'Content-Type': 'application/json' }
+                });
+            }
+            
+            return new Response(JSON.stringify({ 
+                error: error.message || 'Failed to generate response',
+                details: error.response?.data || null
+            }), {
+                status: 500,
+                headers: { 'Content-Type': 'application/json' }
+            });
+        }
     } catch (parseError: any) {
         console.error('=== REQUEST PARSING ERROR ===');
         console.error('Error:', parseError);

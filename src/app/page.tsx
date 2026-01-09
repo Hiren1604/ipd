@@ -2,10 +2,10 @@
 
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
-import { useChat } from 'ai/react'
+import { useChat } from '@ai-sdk/react'
 import { AnimatePresence, motion } from 'framer-motion'
 import { Send, Sparkles, Scale } from 'lucide-react'
-import { useState } from 'react'
+import { useState, useEffect } from 'react'
 import Markdown from "react-markdown"
 
 // Component to parse and display precedents in a structured card format
@@ -234,12 +234,58 @@ const PrecedentDisplay = ({ content }: { content: string }) => {
 };
 
 export default function ChatInterface() {
-  const { messages, input, handleInputChange, handleSubmit, setMessages } = useChat({
-    keepLastMessageOnError: true,
+  const [inputValue, setInputValue] = useState('');
+  const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  
+  const { messages, sendMessage, setMessages, error, status } = useChat({
+    api: '/api/chat',
     onResponse: () => {
       setIsTyping(false);
+      setErrorMessage(null);
+      console.log('Response received, messages:', messages);
+      console.log('Status:', status);
+    },
+    onError: (error) => {
+      setIsTyping(false);
+      console.error('Chat error:', error);
+      
+      // Handle 429 rate limit errors
+      if (error.message?.includes('429') || error.message?.includes('quota') || error.message?.includes('rate limit')) {
+        setErrorMessage('API quota exceeded. Please wait a moment and try again, or check your Gemini API plan and billing details.');
+      } else {
+        setErrorMessage('Failed to get response. Please try again.');
+      }
     }
   });
+
+  // Debug: Log messages when they change
+  useEffect(() => {
+    console.log('=== MESSAGES DEBUG ===');
+    console.log('Messages count:', messages.length);
+    console.log('Status:', status);
+    console.log('All messages:', JSON.stringify(messages, null, 2));
+    if (messages.length > 0) {
+      const lastMsg = messages[messages.length - 1];
+      console.log('Last message ID:', lastMsg.id);
+      console.log('Last message role:', lastMsg.role);
+      console.log('Last message content:', lastMsg.content);
+      console.log('Last message content length:', lastMsg.content?.length);
+    }
+    console.log('=====================');
+  }, [messages, status]);
+
+  // Also check for errors from the useChat hook
+  useEffect(() => {
+    if (error) {
+      setIsTyping(false);
+      const errorMsg = error.message || 'An error occurred';
+      if (errorMsg.includes('429') || errorMsg.includes('quota') || errorMsg.includes('rate limit')) {
+        setErrorMessage('API quota exceeded. Please wait a moment and try again, or check your Gemini API plan and billing details.');
+      } else {
+        setErrorMessage(`Error: ${errorMsg}`);
+      }
+    }
+  }, [error]);
 
   const [isTyping, setIsTyping] = useState(false);
   const [typingMessage, setTypingMessage] = useState<string>('');
@@ -254,13 +300,18 @@ export default function ChatInterface() {
     "Finalizing legal analysis..."
   ];
 
+  const handleInputChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    setInputValue(e.target.value);
+  };
+
   const handleSubmitWrapper = (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
-    if (input.trim()) {
+    if (inputValue.trim()) {
       const randomMessage = typingMessages[Math.floor(Math.random() * typingMessages.length)];
       setTypingMessage(randomMessage);
       setIsTyping(true);
-      handleSubmit(e);
+      sendMessage({ content: inputValue });
+      setInputValue('');
     }
   };
 
@@ -291,6 +342,20 @@ export default function ChatInterface() {
 
       {/* Chat Messages Area */}
       <div className="flex-1 overflow-y-auto">
+        {errorMessage && (
+          <div className="mx-auto max-w-4xl px-6 py-4">
+            <div className="bg-red-500/10 border border-red-500/50 rounded-lg p-4 text-red-400">
+              <p className="font-semibold mb-1">Error</p>
+              <p className="text-sm">{errorMessage}</p>
+              <button
+                onClick={() => setErrorMessage(null)}
+                className="mt-2 text-sm underline hover:text-red-300"
+              >
+                Dismiss
+              </button>
+            </div>
+          </div>
+        )}
         {showWelcome ? (
           <div className="flex items-center justify-center min-h-full px-4">
             <div className="flex flex-col items-center max-w-3xl w-full text-center py-8">
@@ -398,16 +463,16 @@ export default function ChatInterface() {
       <div className="border-t border-gray-800 px-6 py-5 bg-[#0f0f0f]/80 backdrop-blur-sm">
         <form onSubmit={handleSubmitWrapper} className="max-w-4xl mx-auto">
           <div className="flex items-center gap-3 bg-[#1a1a1a] border border-gray-800 rounded-2xl px-4 py-3 shadow-lg focus-within:border-blue-500/50 focus-within:ring-2 focus-within:ring-blue-500/20 transition-all">
-            <Input
+            <input
               type="text"
               placeholder="Search for relevant legal cases and citations..."
-              value={input}
+              value={inputValue}
               onChange={handleInputChange}
-              className="flex-1 bg-transparent text-white text-base placeholder-gray-500 border-0 focus-visible:ring-0 focus-visible:ring-offset-0 p-0"
+              className="flex-1 bg-transparent text-white text-base placeholder-gray-500 border-0 focus-visible:ring-0 focus-visible:ring-offset-0 p-0 outline-none"
             />
             <Button 
               type="submit" 
-              disabled={!input.trim()}
+              disabled={!inputValue.trim()}
               className="bg-blue-600 hover:bg-blue-700 text-white rounded-xl w-9 h-9 p-0 flex-shrink-0 disabled:opacity-40 disabled:cursor-not-allowed transition-all"
             >
               <Send className="h-4 w-4" />
