@@ -30,13 +30,45 @@ export async function POST(req: Request) {
                 headers: { 'Content-Type': 'application/json' }
             });
         }
+
+        // Helper to normalize message text coming from AI SDK useChat
+        const getMessageText = (message: any): string => {
+            if (!message) return '';
+            // New AI SDK UI shape: parts[{ text }]
+            const parts = (message as any).parts;
+            if (Array.isArray(parts) && parts.length > 0) {
+                return parts
+                    .map((part: any) => {
+                        if (typeof part === 'string') return part;
+                        if (typeof part?.text === 'string') return part.text;
+                        return '';
+                    })
+                    .join('');
+            }
+
+            // Fallbacks: text or content
+            if (typeof (message as any).text === 'string') return (message as any).text;
+            const content = (message as any).content;
+            if (typeof content === 'string') return content;
+            if (Array.isArray(content)) {
+                return content
+                    .map((part: any) => {
+                        if (typeof part === 'string') return part;
+                        if (typeof part?.text === 'string') return part.text;
+                        return '';
+                    })
+                    .join('');
+            }
+            return '';
+        };
+
+        const lastMessage = messages[messages.length - 1];
+        const userQuery = getMessageText(lastMessage);
         
-        const userQuery = messages[messages.length - 1].content;
-        
-        // Get conversation history (excluding the current message)
+        // Get conversation history (excluding the current message), normalized to plain text
         const conversationHistory = messages.slice(0, -1).map((msg: any) => ({
             role: msg.role,
-            content: msg.content
+            content: getMessageText(msg)
         }));
         
         console.log('=== USER QUERY ===');
@@ -133,22 +165,8 @@ export async function POST(req: Request) {
         console.log(responseText);
         console.log('===============================\n');
         
-        // Return response in the format useChat expects
-        // Format: 0:"text"\n where text is properly JSON-escaped
-        const encoder = new TextEncoder();
-        
-        // Use JSON.stringify to properly escape the entire string, then format it
-        const jsonString = JSON.stringify(responseText);
-        // Remove the outer quotes from JSON.stringify and wrap in the useChat format
-        const streamData = `0:${jsonString}\n`;
-        
-        console.log('=== SENDING RESPONSE ===');
-        console.log('Response length:', responseText.length);
-        console.log('First 100 chars:', responseText.substring(0, 100));
-        console.log('Stream data first 200 chars:', streamData.substring(0, 200));
-        console.log('========================\n');
-        
-        return new Response(streamData, {
+        // Return full plain text (no streaming protocol) so the frontend can render everything
+        return new Response(responseText, {
             headers: {
                 'Content-Type': 'text/plain; charset=utf-8',
             },

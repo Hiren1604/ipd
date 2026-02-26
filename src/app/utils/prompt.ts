@@ -72,6 +72,7 @@ Answer in a natural, conversational tone.`;
 
 // Helper function to detect if user is asking for precedents
 function isAskingForPrecedents(query: string): boolean {
+    if (!query) return false;
     const precedentKeywords = [
         'precedent', 'precedents', 'case', 'cases', 'judgment', 'judgments',
         'find cases', 'search cases', 'relevant cases', 'legal cases',
@@ -83,6 +84,7 @@ function isAskingForPrecedents(query: string): boolean {
 
 // Helper function to detect follow-up questions
 function isFollowUpQuestion(query: string, previousCases: string[]): boolean {
+    if (!query) return false;
     if (previousCases.length === 0) return false;
     
     const followUpKeywords = [
@@ -93,7 +95,7 @@ function isFollowUpQuestion(query: string, previousCases: string[]): boolean {
     ];
     const lowerQuery = query.toLowerCase();
     return followUpKeywords.some(keyword => lowerQuery.includes(keyword)) || 
-           previousCases.some(caseName => lowerQuery.toLowerCase().includes(caseName.toLowerCase().substring(0, 20)));
+           previousCases.some(caseName => lowerQuery.includes(caseName.toLowerCase().substring(0, 20)));
 }
 
 // Extract case titles from previous conversation

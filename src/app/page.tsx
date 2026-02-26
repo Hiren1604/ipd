@@ -2,7 +2,6 @@
 
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
-import { useChat } from '@ai-sdk/react'
 import { AnimatePresence, motion } from 'framer-motion'
 import { Send, Sparkles, Scale } from 'lucide-react'
 import { useState, useEffect } from 'react'
@@ -233,60 +232,16 @@ const PrecedentDisplay = ({ content }: { content: string }) => {
   );
 };
 
+type ChatMessage = {
+  id: string;
+  role: 'user' | 'assistant';
+  content: string;
+};
+
 export default function ChatInterface() {
   const [inputValue, setInputValue] = useState('');
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
-  
-  const { messages, sendMessage, setMessages, error, status } = useChat({
-    api: '/api/chat',
-    onResponse: () => {
-      setIsTyping(false);
-      setErrorMessage(null);
-      console.log('Response received, messages:', messages);
-      console.log('Status:', status);
-    },
-    onError: (error) => {
-      setIsTyping(false);
-      console.error('Chat error:', error);
-      
-      // Handle 429 rate limit errors
-      if (error.message?.includes('429') || error.message?.includes('quota') || error.message?.includes('rate limit')) {
-        setErrorMessage('API quota exceeded. Please wait a moment and try again, or check your Gemini API plan and billing details.');
-      } else {
-        setErrorMessage('Failed to get response. Please try again.');
-      }
-    }
-  });
-
-  // Debug: Log messages when they change
-  useEffect(() => {
-    console.log('=== MESSAGES DEBUG ===');
-    console.log('Messages count:', messages.length);
-    console.log('Status:', status);
-    console.log('All messages:', JSON.stringify(messages, null, 2));
-    if (messages.length > 0) {
-      const lastMsg = messages[messages.length - 1];
-      console.log('Last message ID:', lastMsg.id);
-      console.log('Last message role:', lastMsg.role);
-      console.log('Last message content:', lastMsg.content);
-      console.log('Last message content length:', lastMsg.content?.length);
-    }
-    console.log('=====================');
-  }, [messages, status]);
-
-  // Also check for errors from the useChat hook
-  useEffect(() => {
-    if (error) {
-      setIsTyping(false);
-      const errorMsg = error.message || 'An error occurred';
-      if (errorMsg.includes('429') || errorMsg.includes('quota') || errorMsg.includes('rate limit')) {
-        setErrorMessage('API quota exceeded. Please wait a moment and try again, or check your Gemini API plan and billing details.');
-      } else {
-        setErrorMessage(`Error: ${errorMsg}`);
-      }
-    }
-  }, [error]);
-
+  const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [isTyping, setIsTyping] = useState(false);
   const [typingMessage, setTypingMessage] = useState<string>('');
 
@@ -304,19 +259,68 @@ export default function ChatInterface() {
     setInputValue(e.target.value);
   };
 
-  const handleSubmitWrapper = (e: React.FormEvent<HTMLFormElement>) => {
+  const handleSubmitWrapper = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
-    if (inputValue.trim()) {
-      const randomMessage = typingMessages[Math.floor(Math.random() * typingMessages.length)];
-      setTypingMessage(randomMessage);
-      setIsTyping(true);
-      sendMessage({ content: inputValue });
-      setInputValue('');
+    const question = inputValue.trim();
+    if (!question) return;
+
+    const randomMessage = typingMessages[Math.floor(Math.random() * typingMessages.length)];
+    setTypingMessage(randomMessage);
+    setIsTyping(true);
+
+    const userMessage: ChatMessage = {
+      id: crypto.randomUUID ? crypto.randomUUID() : Date.now().toString(),
+      role: 'user',
+      content: question,
+    };
+
+    const nextMessages = [...messages, userMessage];
+    setMessages(nextMessages);
+    setInputValue('');
+    setErrorMessage(null);
+
+    try {
+      const response = await fetch('/api/chat', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          messages: nextMessages.map(m => ({ role: m.role, content: m.content })),
+        }),
+      });
+
+      if (!response.ok) {
+        const errorBody = await response.text();
+        console.error('Chat API error response:', errorBody);
+        setErrorMessage('Failed to get response. Please try again.');
+        setIsTyping(false);
+        return;
+      }
+
+      const assistantText = await response.text();
+
+      const assistantMessage: ChatMessage = {
+        id: crypto.randomUUID ? crypto.randomUUID() : (Date.now() + 1).toString(),
+        role: 'assistant',
+        content: assistantText,
+      };
+
+      setMessages(prev => [...prev, assistantMessage]);
+    } catch (err: any) {
+      console.error('Chat request failed:', err);
+      const errorMsg = err?.message || 'An error occurred while contacting the server.';
+      if (errorMsg.includes('429') || errorMsg.includes('quota') || errorMsg.includes('rate limit')) {
+        setErrorMessage('API quota exceeded. Please wait a moment and try again, or check your Gemini API plan and billing details.');
+      } else {
+        setErrorMessage(errorMsg);
+      }
+    } finally {
+      setIsTyping(false);
     }
   };
 
   const resetChat = () => {
     setMessages([]);
+    setErrorMessage(null);
   };
 
   const showWelcome = messages.length === 0;
